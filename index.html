@@ -74,6 +74,61 @@
             border-color: var(--secondary-color);
         }
 
+        /* ===== قسم الخيارات ===== */
+        .options {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 15px 30px;
+            padding: 15px 20px;
+            border: 2px solid var(--border-color);
+            border-radius: 8px;
+            background: var(--bg-color);
+        }
+
+        .option {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin: 0;
+            font-size: 1rem;
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        .option input[type="checkbox"] {
+            width: 18px;
+            height: 18px;
+            accent-color: var(--secondary-color);
+            cursor: pointer;
+        }
+
+        .decimals-wrap {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-weight: bold;
+            transition: opacity 0.2s;
+        }
+
+        .decimals-wrap.disabled {
+            opacity: 0.45;
+        }
+
+        .decimals-wrap input[type="number"] {
+            width: 70px;
+            padding: 6px 8px;
+            border: 2px solid var(--border-color);
+            border-radius: 6px;
+            font-size: 16px;
+            text-align: center;
+            outline: none;
+        }
+
+        .decimals-wrap input[type="number"]:focus {
+            border-color: var(--secondary-color);
+        }
+
         .btn-container {
             text-align: center;
             margin: 30px 0;
@@ -162,6 +217,24 @@
             </div>
         </div>
 
+        <!-- قسم الخيارات -->
+        <div class="options">
+            <label class="option">
+                <input type="checkbox" id="ignoreCommas" checked>
+                تجاهل الفواصل في الأرقام (1,233 = 1233)
+            </label>
+
+            <label class="option">
+                <input type="checkbox" id="useRounding">
+                تدقيق مع تقريب
+            </label>
+
+            <div class="decimals-wrap disabled" id="decimalsWrap">
+                <span>عدد الخانات بعد الفاصلة:</span>
+                <input type="number" id="decimals" value="2" min="0" max="15" step="1" disabled>
+            </div>
+        </div>
+
         <!-- زر المطابقة -->
         <div class="btn-container">
             <button onclick="matchValues()">مطابقة القيم</button>
@@ -194,15 +267,75 @@
     </div>
 
     <script>
+        // تفعيل / تعطيل خانة عدد الأرقام بعد الفاصلة حسب خيار التقريب
+        const useRoundingEl = document.getElementById('useRounding');
+        const decimalsEl = document.getElementById('decimals');
+        const decimalsWrapEl = document.getElementById('decimalsWrap');
+
+        useRoundingEl.addEventListener('change', () => {
+            decimalsEl.disabled = !useRoundingEl.checked;
+            decimalsWrapEl.classList.toggle('disabled', !useRoundingEl.checked);
+        });
+
+        // تقريب رقم إلى عدد معين من الخانات (التقريب للأعلى عند النصف، مع تفادي أخطاء الفاصلة العائمة)
+        function roundNumber(num, digits) {
+            const sign = num < 0 ? -1 : 1;
+            const abs = Math.abs(num);
+            let rounded;
+
+            if (String(abs).includes('e')) {
+                // أرقام صغيرة/كبيرة جدًا تُكتب بصيغة علمية
+                const factor = Math.pow(10, digits);
+                rounded = Math.round(abs * factor) / factor;
+            } else {
+                rounded = Number(Math.round(abs + 'e' + digits) + 'e-' + digits);
+            }
+            return sign * rounded;
+        }
+
+        // تحويل القيمة إلى "مفتاح مقارنة" حسب الخيارات المختارة
+        function normalize(value, opts) {
+            let s = value;
+
+            // تجاهل الفواصل (الفاصلة العادية والعربية وفاصل الآلاف العربي)
+            if (opts.ignoreCommas) {
+                s = s.replace(/[,،٬]/g, '');
+            }
+
+            // التقريب: يُطبّق فقط إذا كانت القيمة رقمًا صالحًا
+            if (opts.useRounding && /^[+-]?(\d+\.?\d*|\.\d+)$/.test(s)) {
+                const n = parseFloat(s);
+                if (isFinite(n)) {
+                    s = roundNumber(n, opts.decimals).toFixed(opts.decimals);
+                }
+            }
+
+            return s;
+        }
+
         function matchValues() {
+            // قراءة الخيارات
+            let decimals = parseInt(decimalsEl.value, 10);
+            if (isNaN(decimals) || decimals < 0) decimals = 0;
+            if (decimals > 15) decimals = 15;
+
+            const opts = {
+                ignoreCommas: document.getElementById('ignoreCommas').checked,
+                useRounding: useRoundingEl.checked,
+                decimals: decimals
+            };
+
             // جلب القيم وتخزينها في مصفوفات (تجاهل الأسطر الفارغة وإزالة المسافات)
             const getLines = (id) => document.getElementById(id).value
                 .split('\n')
                 .map(line => line.trim())
                 .filter(line => line !== '');
 
-            let list1 = getLines('input1');
-            let list2 = getLines('input2');
+            // نحتفظ بالقيمة الأصلية للعرض، ومعها المفتاح المستخدم في المقارنة
+            const toItems = (arr) => arr.map(v => ({ original: v, key: normalize(v, opts) }));
+
+            let list1 = toItems(getLines('input1'));
+            let list2 = toItems(getLines('input2'));
 
             let unmatched1 = [];
             // نأخذ نسخة من القائمة الثانية لكي نحذف منها العناصر التي يتم مطابقتها
@@ -211,19 +344,19 @@
             // البحث عن قيم الحقل الأول في الحقل الثاني
             for (let i = 0; i < list1.length; i++) {
                 let item = list1[i];
-                let indexInList2 = remainingList2.indexOf(item);
+                let indexInList2 = remainingList2.findIndex(x => x.key === item.key);
 
                 if (indexInList2 !== -1) {
                     // إذا تم إيجاد القيمة، احذفها من القائمة الثانية (تمت المطابقة)
                     remainingList2.splice(indexInList2, 1);
                 } else {
                     // إذا لم يتم إيجاد القيمة (أو انتهت النسخ المطابقة)، تضاف للقيم غير المطابقة في الأول
-                    unmatched1.push(item);
+                    unmatched1.push(item.original);
                 }
             }
 
             // ما يتبقى في القائمة الثانية هي القيم التي لم تجد ما يطابقها في الحقل الأول
-            let unmatched2 = remainingList2;
+            let unmatched2 = remainingList2.map(x => x.original);
 
             // عرض النتائج في الجداول
             renderTable('table1', unmatched1);
